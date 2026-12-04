@@ -6,6 +6,7 @@
 """
 import json
 import os
+import random
 import re
 import secrets
 import shutil
@@ -69,6 +70,13 @@ def db():
               handled INTEGER DEFAULT 0, handled_at INTEGER, my_reply TEXT, my_reply_at INTEGER);
             CREATE INDEX IF NOT EXISTS ix_c_acc ON comments(account, create_time);
             CREATE INDEX IF NOT EXISTS ix_c_time ON comments(create_time);
+            CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
+            CREATE TABLE IF NOT EXISTS rules(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, enabled INTEGER, accounts TEXT, match TEXT, patterns TEXT,
+              action TEXT, templates TEXT, pos INTEGER, hits INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS auto_log(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, account TEXT, cid TEXT, aweme_id TEXT, open_uid TEXT,
+              nickname TEXT, text TEXT, rule_id INTEGER, rule_name TEXT, action TEXT, reply TEXT, status TEXT, error TEXT);
             CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY, v TEXT, ts INTEGER);
             CREATE TABLE IF NOT EXISTS publishes(
               id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, file_name TEXT, file_path TEXT, cover_path TEXT,
@@ -80,6 +88,8 @@ def db():
         for col in ("digg", "share", "collect"):
             if col not in have:
                 _db.execute(f"ALTER TABLE works ADD COLUMN {col} INTEGER")
+        if "auto_state" not in {r[1] for r in _db.execute("PRAGMA table_info(comments)")}:
+            _db.execute("ALTER TABLE comments ADD COLUMN auto_state TEXT")
         _db.commit()
     return _db
 
@@ -347,6 +357,8 @@ def sync_account(key, full=False):
                 if e.code in AUTH_CODES:
                     raise
                 failed += 1  # 单条作品失败不拖垮整个号，下次同步会再试
+        _set(key, step="自动回复")
+        run_auto(key)
         err = f"{failed} 条作品的评论没拉成功，下次同步会重试" if failed else None
         q("UPDATE accounts SET last_sync=?, last_error=?, status='ok' WHERE key=?", (int(time.time()), err, key))
         _set(key, running=False, step="完成", done=len(works), new=new, failed=failed, error=err,
@@ -1088,6 +1100,202 @@ def publish_retry(b):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- 自动回复规则
+# 规则从上到下匹配，命中第一条就停：action=reply 用模板回复，action=skip 不回复并标为已处理。
+# 只处理总开关打开之后发的新评论；每号每小时有上限；同一个人 24 小时内只自动回一次。
+def get_setting(k, default=""):
+    r = q("SELECT v FROM settings WHERE k=?", (k,), one=True)
+    return r["v"] if r else default
+
+
+def set_setting(k, v):
+    q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)))
+
+
+PRESET_RULES = [
+    ("广告、引流不回复", "keywords", ["加微信", "加v", "vx", "私我", "代理", "兼职", "刷单"], "skip", []),
+    ("问价格 / 怎么买", "keywords", ["多少钱", "价格", "怎么买", "链接", "哪里买"], "reply", ["{昵称} 你好，详情已经放在主页啦，可以去看看～", "感谢关注！购买方式在主页，有问题随时问我"]),
+    ("夸奖 / 支持", "keywords", ["好看", "喜欢", "厉害", "太棒", "支持", "学到了"], "reply", ["谢谢喜欢 ❤️", "感谢支持，会继续更新的！", "谢谢 {昵称}～"]),
+]
+
+
+def _rule_row(r):
+    r["accounts"] = json.loads(r["accounts"] or "[]")
+    r["patterns"] = json.loads(r["patterns"] or "[]")
+    r["templates"] = json.loads(r["templates"] or "[]")
+    return r
+
+
+def list_rules():
+    if get_setting("auto_seeded") != "1":
+        for i, (name, match, pats, action, tpls) in enumerate(PRESET_RULES):
+            q("INSERT INTO rules(name,enabled,accounts,match,patterns,action,templates,pos,hits) VALUES(?,?,?,?,?,?,?,?,0)",
+              (name, 0, "[]", match, json.dumps(pats, ensure_ascii=False), action, json.dumps(tpls, ensure_ascii=False), i))
+        set_setting("auto_seeded", "1")
+    return [_rule_row(r) for r in q("SELECT * FROM rules ORDER BY pos, id")]
+
+
+def rule_matches(rule, text):
+    t = (text or "").lower()
+    if rule["match"] == "any":
+        return True
+    if rule["match"] == "regex":
+        for p in rule["patterns"]:
+            try:
+                if re.search(p, text or "", re.I):
+                    return True
+            except re.error:
+                pass
+        return False
+    return any(p.strip() and p.strip().lower() in t for p in rule["patterns"])
+
+
+def pick_rule(account, text, rules=None, only_enabled=True):
+    for r in rules if rules is not None else list_rules():
+        if only_enabled and not r["enabled"]:
+            continue
+        if r["accounts"] and account not in r["accounts"]:
+            continue
+        if rule_matches(r, text):
+            return r
+    return None
+
+
+def render_template(rule, nickname):
+    if not rule["templates"]:
+        return ""
+    return random.choice(rule["templates"]).replace("{昵称}", nickname or "").strip()[:500]
+
+
+def auto_state():
+    return {"enabled": get_setting("auto_enabled") == "1", "since": _int(get_setting("auto_since"), 0),
+            "hourly_cap": _int(get_setting("auto_hourly_cap", "20"), 20, 1, 200), "rules": list_rules(),
+            "log": q("SELECT * FROM auto_log ORDER BY id DESC LIMIT 100")}
+
+
+def auto_settings(b):
+    if "enabled" in b:
+        on = bool(b["enabled"])
+        if on and get_setting("auto_enabled") != "1":
+            set_setting("auto_since", int(time.time()))  # 只处理从现在起的新评论
+        set_setting("auto_enabled", "1" if on else "0")
+    if "hourly_cap" in b:
+        set_setting("auto_hourly_cap", _int(b["hourly_cap"], 20, 1, 200))
+    return auto_state()
+
+
+def auto_rule_save(b):
+    name = (b.get("name") or "").strip()[:40] or "未命名规则"
+    match = b.get("match") if b.get("match") in ("any", "keywords", "regex") else "keywords"
+    action = b.get("action") if b.get("action") in ("reply", "skip") else "reply"
+    pats = [str(p).strip()[:100] for p in (b.get("patterns") or []) if str(p).strip()][:50]
+    tpls = [str(t).strip()[:500] for t in (b.get("templates") or []) if str(t).strip()][:20]
+    accts = [a for a in (b.get("accounts") or []) if a in list_account_keys()]
+    if match != "any" and not pats:
+        raise CliError("BAD_REQUEST", "至少填一个关键词")
+    if match == "regex":
+        for p in pats:
+            try:
+                re.compile(p)
+            except re.error as e:
+                raise CliError("BAD_REQUEST", f"正则写错了：{p}（{e}）")
+    if action == "reply" and not tpls:
+        raise CliError("BAD_REQUEST", "至少写一条回复模板")
+    vals = (name, 1 if b.get("enabled") else 0, json.dumps(accts, ensure_ascii=False), match,
+            json.dumps(pats, ensure_ascii=False), action, json.dumps(tpls, ensure_ascii=False))
+    if b.get("id"):
+        q("UPDATE rules SET name=?,enabled=?,accounts=?,match=?,patterns=?,action=?,templates=? WHERE id=?", vals + (_int(b["id"]),))
+    else:
+        pos = (q("SELECT COALESCE(MAX(pos),-1)+1 p FROM rules", one=True) or {"p": 0})["p"]
+        q("INSERT INTO rules(name,enabled,accounts,match,patterns,action,templates,pos,hits) VALUES(?,?,?,?,?,?,?,?,0)", vals + (pos,))
+    return auto_state()
+
+
+def auto_rule_delete(b):
+    q("DELETE FROM rules WHERE id=?", (_int(b.get("id")),))
+    return auto_state()
+
+
+def auto_rule_move(b):
+    rules = list_rules()
+    ids = [r["id"] for r in rules]
+    rid, d = _int(b.get("id")), (-1 if b.get("dir") == "up" else 1)
+    if rid in ids:
+        i = ids.index(rid)
+        j = i + d
+        if 0 <= j < len(ids):
+            ids[i], ids[j] = ids[j], ids[i]
+            for pos, x in enumerate(ids):
+                q("UPDATE rules SET pos=? WHERE id=?", (pos, x))
+    return auto_state()
+
+
+def auto_test(b):
+    text = b.get("text") or ""
+    r = pick_rule(b.get("account") or "default", text, only_enabled=not b.get("include_disabled"))
+    if not r:
+        return {"rule": None}
+    return {"rule": {"id": r["id"], "name": r["name"], "action": r["action"], "enabled": r["enabled"]},
+            "reply": render_template(r, b.get("nickname") or "小明") if r["action"] == "reply" else ""}
+
+
+def _auto_log(key, c, rule, action, reply, status, error=None):
+    q("""INSERT INTO auto_log(ts,account,cid,aweme_id,open_uid,nickname,text,rule_id,rule_name,action,reply,status,error)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+      (int(time.time()), key, c["cid"], c["aweme_id"], c["open_uid"], c["nickname"], c["text"], rule["id"], rule["name"],
+       action, reply, status, error))
+
+
+def run_auto(key):
+    """同步完一个号之后跑：对开关打开之后的新评论套规则。返回 (回复数, 跳过数)。"""
+    if get_setting("auto_enabled") != "1":
+        return 0, 0
+    since = _int(get_setting("auto_since"), int(time.time()))
+    cap = _int(get_setting("auto_hourly_cap", "20"), 20, 1, 200)
+    rules = [r for r in list_rules() if r["enabled"]]
+    if not rules:
+        return 0, 0
+    rows = q("""SELECT * FROM comments WHERE account=? AND is_own=0 AND handled=0 AND owner_replied=0
+                AND auto_state IS NULL AND create_time>=? ORDER BY create_time""", (key, since))
+    sent = skipped = 0
+    for c in rows:
+        rule = pick_rule(key, c["text"], rules)
+        if not rule:
+            continue
+        if rule["action"] == "skip":
+            q("UPDATE comments SET handled=1, handled_at=?, auto_state='skipped' WHERE cid=?", (int(time.time()), c["cid"]))
+            q("UPDATE rules SET hits=hits+1 WHERE id=?", (rule["id"],))
+            _auto_log(key, c, rule, "skip", "", "ok")
+            skipped += 1
+            continue
+        hour = q("SELECT COUNT(*) n FROM auto_log WHERE account=? AND action='reply' AND status IN ('ok','unknown') AND ts>?",
+                 (key, int(time.time()) - 3600), one=True)["n"]
+        if hour >= cap:
+            break  # 这小时到上限了，剩下的下次同步再说
+        if c["open_uid"] and q("""SELECT 1 x FROM auto_log WHERE account=? AND open_uid=? AND action='reply'
+                                  AND status IN ('ok','unknown') AND ts>?""", (key, c["open_uid"], int(time.time()) - 86400), one=True):
+            q("UPDATE comments SET auto_state='dup' WHERE cid=?", (c["cid"],))  # 24 小时内回过这个人，留给人工
+            continue
+        text = render_template(rule, c["nickname"])
+        if not text:
+            continue
+        try:
+            run_cli(key, "comment", "reply", "--video-id", c["aweme_id"], "--comment-id", c["cid"], "--text", text, "--yes")
+            q("UPDATE comments SET owner_replied=1, my_reply=?, my_reply_at=?, auto_state='replied' WHERE cid=?",
+              (text, int(time.time()), c["cid"]))
+            q("UPDATE rules SET hits=hits+1 WHERE id=?", (rule["id"],))
+            _auto_log(key, c, rule, "reply", text, "ok")
+            sent += 1
+        except CliError as e:
+            unknown = e.code in ("WRITE_OUTCOME_UNKNOWN", "TIMEOUT") or "timed out" in e.message
+            q("UPDATE comments SET auto_state=? WHERE cid=?", ("unknown" if unknown else "failed", c["cid"]))  # 不自动重试
+            _auto_log(key, c, rule, "reply", text, "unknown" if unknown else "failed", e.message[:300])
+            if e.code in AUTH_CODES:
+                raise
+        time.sleep(random.uniform(3, 8) if CALL_GAP else 0)
+    return sent, skipped
+
+
 # ---------------------------------------------------------------- 缓存
 # 抖音接口一次 1~3 秒。读接口结果存在 SQLite：没过期直接返回；过期了也先返回旧的，
 # 后台悄悄刷新（stale-while-revalidate），下次再点就是新的。重启不丢。
@@ -1257,6 +1465,8 @@ class H(BaseHTTPRequestHandler):
                 if not _arg(qs, "cursor"):
                     prefetch("history", history, _arg(qs, "account"), ["video", "live", "comment", "search"])
                 return self._send(200, data)
+            if u.path == "/api/auto":
+                return self._send(200, auto_state())
             if u.path == "/api/publish/list":
                 return self._send(200, publish_list(qs))
             if u.path == "/api/works":
@@ -1282,6 +1492,16 @@ class H(BaseHTTPRequestHandler):
             b = self._body()
             if u.path == "/api/publish/submit":
                 return self._send(200, publish_submit(b))
+            if u.path == "/api/auto/settings":
+                return self._send(200, auto_settings(b))
+            if u.path == "/api/auto/rule":
+                return self._send(200, auto_rule_save(b))
+            if u.path == "/api/auto/rule/delete":
+                return self._send(200, auto_rule_delete(b))
+            if u.path == "/api/auto/rule/move":
+                return self._send(200, auto_rule_move(b))
+            if u.path == "/api/auto/test":
+                return self._send(200, auto_test(b))
             if u.path == "/api/publish/retry":
                 return self._send(200, publish_retry(b))
             if u.path == "/api/sync":

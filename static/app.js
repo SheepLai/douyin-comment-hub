@@ -500,12 +500,13 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('#confirmModal').hidden) { $('#confirmModal').hidden = true; confirmCb = null; }
+    else if (!$('#ruleModal').hidden) $('#ruleModal').hidden = true;
     else if (!$('#avatarModal').hidden) $('#avatarModal').hidden = true;
     else if (!$('#loginModal').hidden) closeLogin();
   });
 
   // ================ 功能导航 ================
-  const VIEWS = ['comments', 'publish', 'mine', 'search', 'history'];
+  const VIEWS = ['comments', 'publish', 'auto', 'mine', 'search', 'history'];
   S.view = 'comments';
   function activeAccount() {
     if (S.filter.size === 1) return [...S.filter][0];
@@ -522,6 +523,7 @@
     if (v === 'mine') loadMine(true);
     if (v === 'search') $('#searchAcct').textContent = acctLabel();
     if (v === 'history') loadHist(true);
+    if (v === 'auto') loadAuto();
   }
   $('#rail').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); });
   // 左侧切账号时，其他页面跟着换
@@ -858,6 +860,95 @@
   $('#pubList').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-retry]'); if (!b) return;
     try { await api('/api/publish/retry', { id: +b.dataset.retry }); loadPubList(); } catch (err) { toast(err.message, 5000); }
+  });
+
+  // ================ 自动回复 ================
+  let auto = null;
+  const MATCH = { any: '所有评论', keywords: '包含关键词', regex: '正则' };
+  async function loadAuto() { try { auto = await api('/api/auto'); renderAuto(); } catch (e) { toast(e.message); } }
+  function ruleSummary(r) {
+    const who = r.accounts.length ? r.accounts.map((k) => acctName(acctOf(k))).join('、') : '全部账号';
+    const m = r.match === 'any' ? '所有评论' : `${r.match === 'regex' ? '匹配正则' : '包含'}「${r.patterns.slice(0, 6).join('、')}${r.patterns.length > 6 ? '…' : ''}」`;
+    return `${esc(who)} · ${esc(m)}`;
+  }
+  function renderAuto() {
+    $('#autoOn').classList.toggle('on', auto.enabled);
+    $('#autoCap').value = String(auto.hourly_cap);
+    $('#autoState').textContent = auto.enabled ? `已开启，只处理 ${ago(auto.since)}开启之后的新评论` : '已关闭，规则不会执行';
+    $('#autoState').className = 'page-sub' + (auto.enabled ? ' run-on' : '');
+    $('#ruleList').innerHTML = auto.rules.length ? auto.rules.map((r, i) => `<div class="rule ${r.enabled ? '' : 'off'}" data-id="${r.id}">
+        <div class="ord"><button data-mv="up" ${i === 0 ? 'disabled' : ''} title="上移">▲</button><span>${i + 1}</span><button data-mv="down" ${i === auto.rules.length - 1 ? 'disabled' : ''} title="下移">▼</button></div>
+        <div class="rbody"><div class="rname">${esc(r.name)}<span class="st-tag ${r.action === 'skip' ? 'bad' : 'ok'}">${r.action === 'skip' ? '不回复' : '自动回复'}</span>${r.hits ? `<span class="muted">命中 ${r.hits} 次</span>` : ''}</div>
+          <div class="rsum">${ruleSummary(r)}</div>
+          ${r.action === 'reply' ? `<div class="rtpl">${r.templates.slice(0, 3).map((t) => `<span>${esc(t)}</span>`).join('')}${r.templates.length > 3 ? `<span>+${r.templates.length - 3}</span>` : ''}</div>` : '<div class="rsum">命中后不回复，并标为已处理</div>'}</div>
+        <div class="ract"><button class="link" data-edit>编辑</button><button class="link" data-del>删除</button><button class="switch ${r.enabled ? 'on' : ''}" data-toggle aria-label="启用"></button></div>
+      </div>`).join('') : '<div class="empty-tip">还没有规则</div>';
+    const ST = { ok: ['ok', '已回复'], unknown: ['bad', '结果不确定'], failed: ['bad', '失败'] };
+    $('#autoLog').innerHTML = auto.log.length ? auto.log.map((l) => {
+      const st = l.action === 'skip' ? ['', '不回复'] : ST[l.status] || ['', l.status];
+      return `<div class="prow alog"><span class="muted">${ago(l.ts)}</span><span class="t">${esc(acctName(acctOf(l.account)))}</span>
+        <div style="min-width:0"><div class="t">${esc(l.nickname || '')}：${esc(l.text)}</div><div class="f">${l.reply ? '↳ ' + esc(l.reply) : ''}${l.error ? ' · ' + esc(l.error) : ''}</div></div>
+        <div class="st"><span class="muted">${esc(l.rule_name || '')}</span><span class="st-tag ${st[0]}">${st[1]}</span></div></div>`;
+    }).join('') : '<div class="empty-tip">还没有执行记录</div>';
+  }
+  $('#autoOn').addEventListener('click', () => {
+    const on = !auto.enabled;
+    const act = auto.rules.filter((r) => r.enabled).length;
+    const go = async () => { try { auto = await api('/api/auto/settings', { enabled: on }); renderAuto(); toast(on ? '自动回复已开启' : '自动回复已关闭'); } catch (e) { toast(e.message); } };
+    if (!on) return go();
+    confirmBox('开启自动回复', `<dt>会做什么</dt><dd>每次同步后，按规则<b>自动公开回复</b>新评论，或把不需要回的标为已处理。</dd>
+      <dt>范围</dt><dd>只处理从现在起的新评论，不会去回已有的评论。</dd>
+      <dt>规则</dt><dd>当前启用了 ${act} 条规则${act ? '' : '（没有启用的规则，开了也不会执行）'}</dd>
+      <dt>限制</dt><dd>每个号每小时最多 ${auto.hourly_cap} 条；同一个人 24 小时内只自动回一次。</dd>
+      <dt>提醒</dt><dd>如果某个号同时开了 AI 分身的「评论」场景，同一条评论可能被回两次。</dd>`, go, { noSkip: true, yes: '开启' });
+  });
+  $('#autoCap').addEventListener('change', async () => { try { auto = await api('/api/auto/settings', { hourly_cap: +$('#autoCap').value }); renderAuto(); } catch (e) { toast(e.message); } });
+  $('#ruleList').addEventListener('click', async (e) => {
+    const row = e.target.closest('.rule'); if (!row) return;
+    const r = auto.rules.find((x) => x.id === +row.dataset.id); if (!r) return;
+    try {
+      if (e.target.dataset.mv) { auto = await api('/api/auto/rule/move', { id: r.id, dir: e.target.dataset.mv }); renderAuto(); }
+      else if (e.target.closest('[data-toggle]')) { auto = await api('/api/auto/rule', { ...r, enabled: !r.enabled }); renderAuto(); }
+      else if (e.target.closest('[data-edit]')) openRule(r);
+      else if (e.target.closest('[data-del]')) { if (confirm(`删除规则「${r.name}」？`)) { auto = await api('/api/auto/rule/delete', { id: r.id }); renderAuto(); } }
+    } catch (err) { toast(err.message); }
+  });
+  let editing = null;
+  function openRule(r) {
+    editing = r || { name: '', enabled: true, accounts: [], match: 'keywords', patterns: [], action: 'reply', templates: [] };
+    $('#ruleTitle').textContent = r ? '编辑规则' : '新建规则';
+    $('#rName').value = editing.name; $('#rMatch').value = editing.match;
+    $('#rPats').value = editing.patterns.join('\n'); $('#rTpls').value = editing.templates.join('\n');
+    document.querySelector(`input[name=rAct][value=${editing.action}]`).checked = true;
+    $('#rAccts').innerHTML = S.accounts.map((a) => `<label class="acct-check ${editing.accounts.includes(a.key) ? 'on' : ''}" data-k="${esc(a.key)}">${img(a.avatar) ? `<img src="${img(a.avatar)}" alt="">` : '<span class="ph"></span>'}${esc(acctName(a))}</label>`).join('');
+    syncRuleForm(); $('#ruleModal').hidden = false; $('#rName').focus();
+  }
+  function syncRuleForm() {
+    $('#rPatsWrap').hidden = $('#rMatch').value === 'any';
+    $('#rPatsLabel').textContent = $('#rMatch').value === 'regex' ? '正则表达式（一行一个，命中任意一个就算）' : '关键词（一行一个，包含任意一个就算）';
+    $('#rTplsWrap').hidden = document.querySelector('input[name=rAct]:checked').value !== 'reply';
+  }
+  $('#rMatch').addEventListener('change', syncRuleForm);
+  document.querySelectorAll('input[name=rAct]').forEach((x) => x.addEventListener('change', syncRuleForm));
+  $('#rAccts').addEventListener('click', (e) => { const c = e.target.closest('.acct-check'); if (c) { e.preventDefault(); c.classList.toggle('on'); } });
+  $('#ruleAdd').addEventListener('click', () => openRule(null));
+  $('#ruleCancel').addEventListener('click', () => ($('#ruleModal').hidden = true));
+  $('#ruleSave').addEventListener('click', async () => {
+    const lines = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+    try {
+      auto = await api('/api/auto/rule', { id: editing.id, enabled: editing.enabled, name: $('#rName').value, match: $('#rMatch').value,
+        patterns: lines($('#rPats').value), action: document.querySelector('input[name=rAct]:checked').value, templates: lines($('#rTpls').value),
+        accounts: [...document.querySelectorAll('#rAccts .acct-check.on')].map((x) => x.dataset.k) });
+      $('#ruleModal').hidden = true; renderAuto(); toast('已保存');
+    } catch (e) { toast(e.message, 5000); }
+  });
+  $('#autoTestForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); const text = $('#autoTestText').value.trim(); if (!text) return;
+    try {
+      const j = await api('/api/auto/test', { account: activeAccount(), text, include_disabled: true });
+      $('#autoTestOut').innerHTML = !j.rule ? '没有命中任何规则 → 留给人工处理'
+        : `命中「${esc(j.rule.name)}」${j.rule.enabled ? '' : '（这条规则没启用）'} → ${j.rule.action === 'skip' ? '不回复，标为已处理' : '回复：<b>' + esc(j.reply) + '</b>'}`;
+    } catch (err) { toast(err.message); }
   });
 
   // ---------------- 启动

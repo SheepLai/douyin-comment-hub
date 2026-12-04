@@ -10,6 +10,8 @@
 |---|---|---|
 | ![搜索](docs/search.png) | ![发作品](docs/publish.png) | ![历史](docs/history.png) |
 
+![自动回复规则](docs/auto.png)
+
 <sub>截图来自演示模式（`python3 scripts/demo.py`），里面的账号和内容都是假数据。</sub>
 
 > 非官方项目，与抖音 / 字节跳动无关。请遵守抖音开放平台和 CLI 的使用协议，风险自负。
@@ -20,6 +22,7 @@
 |---|---|
 | **多账号** | 网页里扫码加号、重新登录、移除；每个号独立登录目录；令牌快过期自动续期，掉线时系统通知 + 网页提示 |
 | **评论** | 所有号的评论按作品汇总；待处理 / 全部、最新 / 最热、搜索；回复、回复楼中楼、作者发评论；标为已处理、整条作品一键已处理 |
+| **自动回复** | 按规则处理新评论：命中关键词 / 正则 → 用模板回复（多条随机、支持 `{昵称}`），或不回复并标为已处理；默认关闭，只处理开启后的新评论，每号每小时限量，同一人 24 小时只回一次，有执行记录 |
 | **发作品** | 拖入视频、写描述、选封面（默认 / 视频某一帧 / 上传图片）、可见范围、是否允许下载；一次发到多个号，后台排队，失败可重试 |
 | **我的** | 喜欢、收藏、关注、互关 |
 | **搜索** | 综合 / 视频 / 图文 / 用户，排序和时间筛选 |
@@ -91,6 +94,7 @@ curl -H 'X-Hub-Token: your-secret' http://127.0.0.1:8790/api/accounts
 | `GET /api/images` | `account` `id` | 图文作品的图片地址 |
 | `GET /api/avatar` | `account` | AI 分身是否存在、已开通的场景 |
 | `GET /api/publish/list` | – | 发布记录和进度 |
+| `GET /api/auto` | – | 自动回复：总开关、每小时上限、规则列表、最近 100 条执行记录 |
 
 带缓存的读接口（search / mine / history / images / avatar / replies）会在结果里附 `_cached_at`（时间戳）和 `_stale`（是否正在后台刷新）；加 `refresh=1` 强制拿最新。
 
@@ -105,6 +109,10 @@ curl -H 'X-Hub-Token: your-secret' http://127.0.0.1:8790/api/accounts
 | `POST /api/publish/file` | 请求体为文件原始字节；请求头 `X-Filename`(URL 编码) `X-Kind=video\|cover` | 把文件存到本机，返回 `upload_id` |
 | `POST /api/publish/submit` | `accounts[]` `upload_id` `text` [`cover_upload_id`] [`cover_tsp`] [`private_status` 0 公开 / 1 自己 / 2 好友] [`no_download`] | 加入发布队列 |
 | `POST /api/publish/retry` | `id` | 重试明确失败的发布 |
+| `POST /api/auto/settings` | [`enabled`] [`hourly_cap`] | 自动回复总开关和上限；打开时记下时间，只处理之后的新评论 |
+| `POST /api/auto/rule` | [`id`] `name` `enabled` `accounts[]` `match=keywords\|regex\|any` `patterns[]` `action=reply\|skip` `templates[]` | 新建 / 修改规则 |
+| `POST /api/auto/rule/delete` · `/move` | `id` [`dir=up\|down`] | 删除、调整顺序（从上到下，命中第一条即停） |
+| `POST /api/auto/test` | `account` `text` | 试算一条评论会命中哪条规则，不发送 |
 | `POST /api/avatar/biz` | `account` `biz=comment\|format\|im_doppe_single_chat` `on` | 开关分身场景 |
 | `POST /api/login/start` → `GET /api/login/qr?key=&t=` → `POST /api/login/complete` | `key`(重登时) | 扫码登录三步：拿二维码、显示图片、轮询结果 |
 | `POST /api/accounts/remove` | `key` | 退出并移除账号 |
