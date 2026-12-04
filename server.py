@@ -70,6 +70,8 @@ def db():
               handled INTEGER DEFAULT 0, handled_at INTEGER, my_reply TEXT, my_reply_at INTEGER);
             CREATE INDEX IF NOT EXISTS ix_c_acc ON comments(account, create_time);
             CREATE INDEX IF NOT EXISTS ix_c_time ON comments(create_time);
+            CREATE TABLE IF NOT EXISTS chat(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, text TEXT, account TEXT, status TEXT, ts INTEGER, task_id INTEGER);
             CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
             CREATE TABLE IF NOT EXISTS rules(
               id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, enabled INTEGER, accounts TEXT, match TEXT, patterns TEXT,
@@ -1296,6 +1298,67 @@ def run_auto(key):
     return sent, skipped
 
 
+# ---------------------------------------------------------------- AI 代办（聊天框 + agent 领任务）
+# 这里没有内置大模型。用户在网页里写任务；用户自己的 agent（WorkBuddy、Claude Code 等）
+# 通过 /api/agent/next 领任务，用本服务的其他接口干活，再用 /api/agent/reply 把结果写回来。
+AGENT = {"seen": 0, "name": ""}
+
+
+def chat_state(qs=None):
+    msgs = q("SELECT * FROM chat ORDER BY id DESC LIMIT 200")[::-1]
+    return {"messages": msgs, "agent_online": time.time() - AGENT["seen"] < 45, "agent_name": AGENT["name"]}
+
+
+def chat_send(b):
+    text = (b.get("text") or "").strip()
+    if not text:
+        raise CliError("EMPTY", "写点内容")
+    acc = b.get("account") if b.get("account") in list_account_keys() else None
+    q("INSERT INTO chat(role,text,account,status,ts) VALUES('user',?,?,'pending',?)", (text[:4000], acc, int(time.time())))
+    return chat_state()
+
+
+def chat_clear(b):
+    q("DELETE FROM chat")
+    return chat_state()
+
+
+def agent_next(qs):
+    """agent 领下一条代办。wait=秒数 时长轮询，最多等 25 秒。"""
+    AGENT["name"] = _arg(qs, "agent")[:40] or AGENT["name"]
+    deadline = time.time() + _int(_arg(qs, "wait", "0"), 0, 0, 25)
+    while True:
+        AGENT["seen"] = time.time()
+        row = q("SELECT * FROM chat WHERE role='user' AND status='pending' ORDER BY id LIMIT 1", one=True)
+        if row:
+            q("UPDATE chat SET status='running' WHERE id=?", (row["id"],))
+            accts = [{"key": a["key"], "nickname": a.get("nickname"), "status": a.get("status"), "pending": a.get("pending")}
+                     for a in accounts_view()]
+            history = q("SELECT id,role,text,ts FROM chat WHERE id<? ORDER BY id DESC LIMIT 10", (row["id"],))[::-1]
+            return {"task": {"id": row["id"], "text": row["text"], "account": row["account"], "ts": row["ts"]},
+                    "history": history, "accounts": accts}
+        if time.time() >= deadline:
+            return {"task": None}
+        time.sleep(1)
+
+
+def agent_reply(b):
+    AGENT["seen"] = time.time()
+    tid = _int(b.get("id"))
+    text = (b.get("text") or "").strip()
+    task = q("SELECT * FROM chat WHERE id=? AND role='user'", (tid,), one=True)
+    if not task:
+        raise CliError("NOT_FOUND", "没有这条代办")
+    if not text:
+        raise CliError("EMPTY", "回复不能为空")
+    done = b.get("done", True)
+    q("INSERT INTO chat(role,text,account,status,ts,task_id) VALUES('agent',?,?,?,?,?)",
+      (text[:60000], task["account"], "done" if done else "progress", int(time.time()), tid))
+    if done:
+        q("UPDATE chat SET status=? WHERE id=?", ("failed" if b.get("failed") else "done", tid))
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- 缓存
 # 抖音接口一次 1~3 秒。读接口结果存在 SQLite：没过期直接返回；过期了也先返回旧的，
 # 后台悄悄刷新（stale-while-revalidate），下次再点就是新的。重启不丢。
@@ -1465,6 +1528,10 @@ class H(BaseHTTPRequestHandler):
                 if not _arg(qs, "cursor"):
                     prefetch("history", history, _arg(qs, "account"), ["video", "live", "comment", "search"])
                 return self._send(200, data)
+            if u.path == "/api/chat":
+                return self._send(200, chat_state())
+            if u.path == "/api/agent/next":
+                return self._send(200, agent_next(qs))
             if u.path == "/api/auto":
                 return self._send(200, auto_state())
             if u.path == "/api/publish/list":
@@ -1492,6 +1559,12 @@ class H(BaseHTTPRequestHandler):
             b = self._body()
             if u.path == "/api/publish/submit":
                 return self._send(200, publish_submit(b))
+            if u.path == "/api/chat":
+                return self._send(200, chat_send(b))
+            if u.path == "/api/chat/clear":
+                return self._send(200, chat_clear(b))
+            if u.path == "/api/agent/reply":
+                return self._send(200, agent_reply(b))
             if u.path == "/api/auto/settings":
                 return self._send(200, auto_settings(b))
             if u.path == "/api/auto/rule":
@@ -1578,6 +1651,13 @@ def main():
             keepalive_once()
             warm_cache()
     threading.Thread(target=keepalive, daemon=True).start()
+    q("UPDATE chat SET status='pending' WHERE role='user' AND status='running'")  # 上次没做完的代办重新排队
+    try:  # 把令牌写到数据目录，本机 agent（scripts/hub.py）不用配置就能连
+        tf = os.path.join(DATA, "token")
+        with open(os.open(tf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(TOKEN)
+    except OSError:
+        pass
     srv = ThreadingHTTPServer((HOST, PORT), H)
     print(f"抖音评论管理已启动：http://{HOST}:{PORT}/", flush=True)
     srv.serve_forever()

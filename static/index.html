@@ -26,6 +26,7 @@
   <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 015.9 12.1l4.3 4.3-1.4 1.4-4.3-4.3A7.5 7.5 0 1110.5 3zm0 2a5.5 5.5 0 100 11 5.5 5.5 0 000-11z" fill="currentColor"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 2a8 8 0 100 16 8 8 0 000-16zm1 3v4.6l3.5 2-1 1.7L11 12.7V7z" fill="currentColor"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l2.2 6.2L20.5 10l-6.3 1.8L12 18l-2.2-6.2L3.5 10l6.3-1.8zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor"/></symbol>
   <symbol id="i-bot" viewBox="0 0 24 24"><path d="M11 2h2v3h4a3 3 0 013 3v9a3 3 0 01-3 3H7a3 3 0 01-3-3V8a3 3 0 013-3h4zm-2 9a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" fill="currentColor"/></symbol>
 </svg>
 
@@ -34,6 +35,7 @@
   <nav class="rail" id="rail">
     <button data-view="comments" class="on"><svg><use href="#i-cmt"/></svg><span>评论</span><i class="rail-dot" id="railDot" hidden></i></button>
     <button data-view="publish"><svg><use href="#i-upload"/></svg><span>发作品</span><i class="rail-dot" id="pubDot" hidden></i></button>
+    <button data-view="chat"><svg><use href="#i-spark"/></svg><span>AI 代办</span><i class="rail-dot" id="chatDot" hidden></i></button>
     <button data-view="auto"><svg><use href="#i-bot"/></svg><span>自动回复</span></button>
     <button data-view="mine"><svg><use href="#i-user"/></svg><span>我的</span></button>
     <button data-view="search"><svg><use href="#i-search"/></svg><span>搜索</span></button>
@@ -109,6 +111,20 @@
     </div>
     <div class="page-head small"><h3>发布记录</h3></div>
     <div class="pub-list" id="pubList"></div>
+  </div>
+
+  <!-- AI 代办 -->
+  <div class="view" id="v-chat">
+    <div class="chat">
+      <div class="chat-head"><h2>AI 代办</h2><span class="agent-st" id="agentSt"></span><span class="sp"></span><button class="link" id="chatClear">清空</button></div>
+      <div class="chat-list" id="chatList"></div>
+      <div class="chat-tips" id="chatTips"></div>
+      <div class="composer chat-comp">
+        <div class="input-row"><textarea id="chatInput" rows="1" maxlength="4000" placeholder="交给 AI 的事，比如：帮我找下最近发的十条视频，哪些点赞比较高，分析下数据"></textarea>
+          <button class="send" id="chatSend" title="发送"><svg><use href="#i-send"/></svg></button></div>
+        <div class="comp-hint" id="chatHint"></div>
+      </div>
+    </div>
   </div>
 
   <!-- 自动回复 -->

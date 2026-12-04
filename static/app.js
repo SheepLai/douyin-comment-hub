@@ -506,7 +506,7 @@
   });
 
   // ================ 功能导航 ================
-  const VIEWS = ['comments', 'publish', 'auto', 'mine', 'search', 'history'];
+  const VIEWS = ['comments', 'publish', 'chat', 'auto', 'mine', 'search', 'history'];
   S.view = 'comments';
   function activeAccount() {
     if (S.filter.size === 1) return [...S.filter][0];
@@ -524,6 +524,7 @@
     if (v === 'search') $('#searchAcct').textContent = acctLabel();
     if (v === 'history') loadHist(true);
     if (v === 'auto') loadAuto();
+    if (v === 'chat') { loadChat(true); $('#chatInput').focus(); }
   }
   $('#rail').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); });
   // 左侧切账号时，其他页面跟着换
@@ -950,6 +951,62 @@
         : `命中「${esc(j.rule.name)}」${j.rule.enabled ? '' : '（这条规则没启用）'} → ${j.rule.action === 'skip' ? '不回复，标为已处理' : '回复：<b>' + esc(j.reply) + '</b>'}`;
     } catch (err) { toast(err.message); }
   });
+
+  // ================ AI 代办 ================
+  function mdInline(t) { return t.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+  function md(text) {
+    const L = esc(text).split('\n'); let out = '', i = 0;
+    const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => mdInline(c.trim()));
+    while (i < L.length) {
+      const l = L[i];
+      if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(L[i + 1] || '')) {
+        out += '<table><tr>' + cells(l).map((c) => `<th>${c}</th>`).join('') + '</tr>'; i += 2;
+        while (i < L.length && /^\s*\|.*\|\s*$/.test(L[i])) { out += '<tr>' + cells(L[i]).map((c) => `<td>${c}</td>`).join('') + '</tr>'; i++; }
+        out += '</table>'; continue;
+      }
+      if (/^\s*#{1,6}\s+/.test(l)) { out += `<h5>${mdInline(l.replace(/^\s*#{1,6}\s+/, ''))}</h5>`; i++; continue; }
+      const list = /^\s*[-*]\s+/.test(l) ? [/^\s*[-*]\s+/, 'ul'] : /^\s*\d+[.、]\s+/.test(l) ? [/^\s*\d+[.、]\s+/, 'ol'] : null;
+      if (list) { out += `<${list[1]}>`; while (i < L.length && list[0].test(L[i])) { out += `<li>${mdInline(L[i].replace(list[0], ''))}</li>`; i++; } out += `</${list[1]}>`; continue; }
+      if (l.trim()) out += `<p>${mdInline(l)}</p>`;
+      i++;
+    }
+    return out;
+  }
+  const chat = { sig: '', timer: null };
+  const TIPS = ['帮我找下最近发的十条视频，哪些点赞比较高，分析下数据', '所有账号现在有多少条评论没回？挑出最该回的 10 条', '看看待处理评论里大家都在问什么，归个类', '给最近一条作品的每条待处理评论拟一条回复，先给我看'];
+  async function loadChat(force) {
+    try {
+      const j = await api('/api/chat');
+      const st = $('#agentSt'); st.className = 'agent-st' + (j.agent_online ? ' on' : '');
+      st.textContent = j.agent_online ? `${j.agent_name && j.agent_name !== 'agent' ? j.agent_name : 'Agent'} 在线` : '没有 agent 在线';
+      const waiting = j.messages.filter((m) => m.role === 'user' && (m.status === 'pending' || m.status === 'running')).length;
+      $('#chatDot').hidden = !waiting;
+      $('#chatHint').textContent = j.agent_online ? 'Enter 发送，Shift+Enter 换行 · 由你自己的 agent 执行，涉及回复和发布会先问你'
+        : '现在没有 agent 连着管理台，任务会先排队。让你的 agent（WorkBuddy、Claude Code 等）装上仓库里的 skills/douyin-hub，然后对它说「处理管理台的代办」';
+      const sig = j.messages.map((m) => m.id + m.status).join(',') + j.agent_online;
+      if (sig === chat.sig && !force) return;
+      chat.sig = sig;
+      const box = $('#chatList'); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      const ST = { pending: j.agent_online ? '排队中' : '等 agent 上线', running: '<span class="dots">处理中</span>', done: '', failed: '没做成' };
+      box.innerHTML = j.messages.length ? j.messages.map((m) => m.role === 'user'
+        ? `<div class="msg user"><div class="bub">${esc(m.text)}</div><div class="meta">${m.account ? esc(acctName(acctOf(m.account))) + ' · ' : ''}${ago(m.ts)}${ST[m.status] ? ' · ' + ST[m.status] : ''}</div></div>`
+        : `<div class="msg agent ${m.status === 'progress' ? 'progress' : ''}"><div class="bub">${md(m.text)}</div>${m.status === 'progress' ? '' : `<div class="meta">${ago(m.ts)}</div>`}</div>`).join('')
+        : `<div class="chat-empty">把要办的事写在下面，交给你自己的 AI agent 去做。<br>管理台不内置大模型：谁的 agent 连着，谁来干活。<br>查数据它会直接做；回复评论、发作品这类会公开的操作，它会先问你。</div>`;
+      $('#chatTips').innerHTML = j.messages.length ? '' : TIPS.map((t) => `<button>${esc(t)}</button>`).join('');
+      if (atBottom || force) box.scrollTop = box.scrollHeight;
+    } catch (_) {}
+  }
+  async function chatSend() {
+    const ta = $('#chatInput'); const text = ta.value.trim(); if (!text) return;
+    ta.value = ''; autoGrow(ta); $('#chatSend').classList.remove('ready');
+    try { await api('/api/chat', { text, account: S.filter.size === 1 ? [...S.filter][0] : '' }); loadChat(true); } catch (e) { toast(e.message); ta.value = text; }
+  }
+  $('#chatInput').addEventListener('input', (e) => { autoGrow(e.target); $('#chatSend').classList.toggle('ready', !!e.target.value.trim()); });
+  $('#chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); } });
+  $('#chatSend').addEventListener('click', chatSend);
+  $('#chatTips').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { $('#chatInput').value = e.target.textContent; $('#chatInput').focus(); $('#chatSend').classList.add('ready'); } });
+  $('#chatClear').addEventListener('click', async () => { if (confirm('清空全部对话和代办？')) { await api('/api/chat/clear', {}); loadChat(true); } });
+  setInterval(() => { if (!document.hidden) loadChat(S.view !== 'chat' ? false : false); }, 2500);
 
   // ---------------- 启动
   // 地址栏 #view=search&q=关键词&open=1 可以直接打开某一页（演示和截图用）

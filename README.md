@@ -22,6 +22,7 @@
 |---|---|
 | **多账号** | 网页里扫码加号、重新登录、移除；每个号独立登录目录；令牌快过期自动续期，掉线时系统通知 + 网页提示 |
 | **评论** | 所有号的评论按作品汇总；待处理 / 全部、最新 / 最热、搜索；回复、回复楼中楼、作者发评论；标为已处理、整条作品一键已处理 |
+| **AI 代办** | 聊天框里写任务（「找出 XX 号最近十条视频里点赞高的，分析下」），由**你自己的 agent**（WorkBuddy、Claude Code 等）领走执行，结果回写到聊天框。管理台不内置大模型 |
 | **自动回复** | 按规则处理新评论：命中关键词 / 正则 → 用模板回复（多条随机、支持 `{昵称}`），或不回复并标为已处理；默认关闭，只处理开启后的新评论，每号每小时限量，同一人 24 小时只回一次，有执行记录 |
 | **发作品** | 拖入视频、写描述、选封面（默认 / 视频某一帧 / 上传图片）、可见范围、是否允许下载；一次发到多个号，后台排队，失败可重试 |
 | **我的** | 喜欢、收藏、关注、互关 |
@@ -65,6 +66,24 @@ python3 scripts/demo.py
 | `HUB_TOKEN` | 每次启动随机 | 接口令牌。集成到其他程序时设一个固定值 |
 | `HUB_CLI` / `HUB_ACCOUNTS_DIR` / `HUB_DATA` | 见上文默认路径 | CLI 路径、账号登录目录、数据目录 |
 
+## 接上你自己的 AI agent
+
+管理台不内置大模型，谁的 agent 连着谁干活。agent 需要能在这台电脑上执行命令。
+
+1. 把 `skills/douyin-hub/` 装到你的 agent 里（支持 Skill 的直接装；不支持的把 `SKILL.md` 内容给它当说明）。
+2. 启动管理台（`./start.sh`）。本机 agent 不用配令牌，`scripts/hub.py` 会自动读取。
+3. 两种用法：
+   - **直接对 agent 说**：「看看 XX 号最近十条视频哪些点赞高」——它用 `scripts/hub.py` 查数据、回答你。
+   - **用网页里的「AI 代办」**：对 agent 说「处理管理台的代办」，它会一直领任务；之后你在网页聊天框里写任务就行。
+
+```bash
+python3 scripts/hub.py get /api/works account=default status=all limit=10   # 查数据
+python3 scripts/hub.py next --wait                                          # 领一条代办
+python3 scripts/hub.py reply 12 result.md                                   # 回写结果（Markdown）
+```
+
+Skill 里写明了规则：查数据随便查；回复评论、发作品这类会公开的操作，agent 要先把内容给你看、得到同意再做。
+
 ## 集成到你自己的产品
 
 服务就是一组本机 JSON 接口，网页只是其中一个调用方。固定令牌启动：
@@ -94,6 +113,8 @@ curl -H 'X-Hub-Token: your-secret' http://127.0.0.1:8790/api/accounts
 | `GET /api/images` | `account` `id` | 图文作品的图片地址 |
 | `GET /api/avatar` | `account` | AI 分身是否存在、已开通的场景 |
 | `GET /api/publish/list` | – | 发布记录和进度 |
+| `GET /api/chat` | – | AI 代办的对话和任务状态、是否有 agent 在线 |
+| `GET /api/agent/next` | [`wait` ≤25 秒长轮询] [`agent` 名字] | agent 领下一条代办，附最近对话和账号列表 |
 | `GET /api/auto` | – | 自动回复：总开关、每小时上限、规则列表、最近 100 条执行记录 |
 
 带缓存的读接口（search / mine / history / images / avatar / replies）会在结果里附 `_cached_at`（时间戳）和 `_stale`（是否正在后台刷新）；加 `refresh=1` 强制拿最新。
@@ -109,6 +130,8 @@ curl -H 'X-Hub-Token: your-secret' http://127.0.0.1:8790/api/accounts
 | `POST /api/publish/file` | 请求体为文件原始字节；请求头 `X-Filename`(URL 编码) `X-Kind=video\|cover` | 把文件存到本机，返回 `upload_id` |
 | `POST /api/publish/submit` | `accounts[]` `upload_id` `text` [`cover_upload_id`] [`cover_tsp`] [`private_status` 0 公开 / 1 自己 / 2 好友] [`no_download`] | 加入发布队列 |
 | `POST /api/publish/retry` | `id` | 重试明确失败的发布 |
+| `POST /api/chat` | `text` [`account`] | 写一条代办 |
+| `POST /api/agent/reply` | `id` `text` [`done=false` 表示只是进度] | agent 回写结果 |
 | `POST /api/auto/settings` | [`enabled`] [`hourly_cap`] | 自动回复总开关和上限；打开时记下时间，只处理之后的新评论 |
 | `POST /api/auto/rule` | [`id`] `name` `enabled` `accounts[]` `match=keywords\|regex\|any` `patterns[]` `action=reply\|skip` `templates[]` | 新建 / 修改规则 |
 | `POST /api/auto/rule/delete` · `/move` | `id` [`dir=up\|down`] | 删除、调整顺序（从上到下，命中第一条即停） |
