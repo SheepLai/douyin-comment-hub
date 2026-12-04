@@ -11,7 +11,7 @@
 
   // ---------------- 工具
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const img = (u) => (/^https:\/\//.test(u || '') ? esc(u) : '');
+  const img = (u) => (/^(https:\/\/|data:image\/)/.test(u || '') ? esc(u) : '');
   const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
   const num = (n) => (n == null ? '–' : n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(n));
   function ago(ts) {
@@ -861,6 +861,13 @@
   });
 
   // ---------------- 启动
-  loadAccounts().then(() => { loadWorks(true); showView(ls.get('hub-view') || 'comments'); });
+  // 地址栏 #view=search&q=关键词&open=1 可以直接打开某一页（演示和截图用）
+  const hp = new URLSearchParams(location.hash.slice(1));
+  loadAccounts().then(async () => {
+    await loadWorks(true);
+    showView(hp.get('view') || ls.get('hub-view') || 'comments');
+    if (hp.get('open') && S.works[+hp.get('open') - 1]) { openWork(S.works[+hp.get('open') - 1]); if (hp.get('all')) { S.cView = 'all'; syncChips(); loadComments(true); } }
+    if (hp.get('q')) { $('#sq').value = hp.get('q'); runSearch(true); }
+  });
   setInterval(() => { if (!document.hidden) loadAccounts().catch(() => {}); }, 60000);
 })();

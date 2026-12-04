@@ -4,6 +4,14 @@
 
 底层是官方的[抖音开放 CLI](https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md)（`douyin-open-cli`），本项目只是给它套了一层多账号的网页和 HTTP 接口。纯 Python 标准库 + SQLite，没有第三方依赖，没有构建步骤。
 
+![评论管理：所有账号的评论按作品汇总](docs/comments.png)
+
+| 搜索 | 发作品 | 历史 |
+|---|---|---|
+| ![搜索](docs/search.png) | ![发作品](docs/publish.png) | ![历史](docs/history.png) |
+
+<sub>截图来自演示模式（`python3 scripts/demo.py`），里面的账号和内容都是假数据。</sub>
+
 > 非官方项目，与抖音 / 字节跳动无关。请遵守抖音开放平台和 CLI 的使用协议，风险自负。
 
 ## 功能
@@ -37,6 +45,14 @@ cd douyin-comment-hub
 - 已经用 `douyin-open-cli auth login` 登录过的号会作为「默认账号」自动出现。
 - 第一次同步会拉取所有作品的评论，较慢；之后每 15 分钟增量同步。
 
+### 先看看效果（不需要抖音账号）
+
+```bash
+python3 scripts/demo.py
+```
+
+打开 http://127.0.0.1:8791/ 。演示模式用假数据冒充 CLI，服务端代码不变，数据放在临时目录；也适合在没有账号的机器上对接 HTTP 接口。
+
 ### 配置（环境变量）
 
 | 变量 | 默认 | 说明 |
@@ -44,6 +60,7 @@ cd douyin-comment-hub
 | `HUB_PORT` | `8790` | 监听端口（只监听 `127.0.0.1`） |
 | `HUB_AUTO_SYNC_MIN` | `15` | 自动同步评论的间隔（分钟），`0` 关闭 |
 | `HUB_TOKEN` | 每次启动随机 | 接口令牌。集成到其他程序时设一个固定值 |
+| `HUB_CLI` / `HUB_ACCOUNTS_DIR` / `HUB_DATA` | 见上文默认路径 | CLI 路径、账号登录目录、数据目录 |
 
 ## 集成到你自己的产品
 

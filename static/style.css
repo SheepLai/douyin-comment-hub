@@ -337,3 +337,4 @@ select { height: 32px; padding: 0 10px; border-radius: 8px; border: 0; backgroun
 .gal-btn.prev { left: 10px; } .gal-btn.next { right: 10px; }
 .gal-idx { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.5); color: #fff; font-size: 12px; padding: 2px 10px; border-radius: 10px; }
 .gal-msg { position: absolute; color: rgba(255,255,255,.7); font-size: 14px; text-align: center; padding: 20px; }
+.w .w-title { padding-right: 30px; }

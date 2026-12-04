@@ -20,10 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
-DATA = os.path.join(HERE, "data")
+DATA = os.environ.get("HUB_DATA") or os.path.join(HERE, "data")
 DB_PATH = os.path.join(DATA, "hub.db")
-ACCOUNTS_ROOT = os.path.expanduser("~/.douyin-accounts")
-CLI = os.path.expanduser("~/.local/bin/douyin-open-cli")
+ACCOUNTS_ROOT = os.environ.get("HUB_ACCOUNTS_DIR") or os.path.expanduser("~/.douyin-accounts")
+CLI = os.environ.get("HUB_CLI") or os.path.expanduser("~/.local/bin/douyin-open-cli")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("HUB_PORT", "8790"))
 TOKEN = os.environ.get("HUB_TOKEN") or secrets.token_urlsafe(24)  # 集成时可用 HUB_TOKEN 固定令牌
