@@ -228,10 +228,15 @@ def main():
     for key in ACCOUNTS:
         if key != "default":
             os.makedirs(os.path.join(root, "accounts", key))
-    cli = os.path.join(root, "fake-cli")
-    with open(cli, "w") as f:
-        f.write(f'#!/bin/sh\nexec "{sys.executable}" "{os.path.abspath(__file__)}" --cli "$@"\n')
-    os.chmod(cli, 0o755)
+    if os.name == "nt":
+        cli = os.path.join(root, "fake-cli.cmd")
+        with open(cli, "w") as f:
+            f.write(f'@"{sys.executable}" "{os.path.abspath(__file__)}" --cli %*\r\n')
+    else:
+        cli = os.path.join(root, "fake-cli")
+        with open(cli, "w") as f:
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "{os.path.abspath(__file__)}" --cli "$@"\n')
+        os.chmod(cli, 0o755)
     os.environ.update(HUB_DATA=os.path.join(root, "data"), HUB_ACCOUNTS_DIR=os.path.join(root, "accounts"), HUB_CLI=cli,
                       HUB_AUTO_SYNC_MIN="0")
     os.environ.setdefault("HUB_PORT", "8791")
@@ -247,6 +252,7 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--cli":
+        sys.stdout.reconfigure(encoding="utf-8")
         fake_cli(sys.argv[2:])
     else:
         main()

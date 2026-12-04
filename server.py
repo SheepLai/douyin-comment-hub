@@ -23,7 +23,12 @@ STATIC = os.path.join(HERE, "static")
 DATA = os.environ.get("HUB_DATA") or os.path.join(HERE, "data")
 DB_PATH = os.path.join(DATA, "hub.db")
 ACCOUNTS_ROOT = os.environ.get("HUB_ACCOUNTS_DIR") or os.path.expanduser("~/.douyin-accounts")
-CLI = os.environ.get("HUB_CLI") or os.path.expanduser("~/.local/bin/douyin-open-cli")
+if os.name == "nt":  # Windows：CLI 默认装在 %LOCALAPPDATA%\\douyin-open-cli\\bin
+    _DEFAULT_CLI = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "douyin-open-cli", "bin",
+                                "douyin-open-cli.exe")
+else:
+    _DEFAULT_CLI = os.path.expanduser("~/.local/bin/douyin-open-cli")
+CLI = os.environ.get("HUB_CLI") or _DEFAULT_CLI
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("HUB_PORT", "8790"))
 TOKEN = os.environ.get("HUB_TOKEN") or secrets.token_urlsafe(24)  # 集成时可用 HUB_TOKEN 固定令牌
@@ -123,7 +128,8 @@ def run_cli(key, *args, timeout=90):
     else:
         env["DOUYIN_OPEN_CLI_AUTH_DIR"] = account_dir(key)
     try:
-        p = subprocess.run([CLI, *args], capture_output=True, text=True, env=env, timeout=timeout)
+        p = subprocess.run([CLI, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise CliError("TIMEOUT", "命令超时")
     try:
@@ -162,7 +168,9 @@ def list_account_keys():
 
 
 def notify(title, msg):
-    """Mac 系统通知（失败就算了，不影响主流程）。"""
+    """系统通知：目前只有 macOS；其他系统靠网页里的提示。失败不影响主流程。"""
+    if sys.platform != "darwin":
+        return
     try:
         subprocess.run(["osascript", "-e", "display notification %s with title %s sound name \"Glass\"" % (
             json.dumps(msg, ensure_ascii=False), json.dumps(title, ensure_ascii=False))], timeout=10, capture_output=True)

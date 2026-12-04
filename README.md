@@ -32,12 +32,12 @@
 
 ## 快速开始
 
-需要：macOS 或 Linux、Python 3.9+、已安装 `douyin-open-cli`（默认在 `~/.local/bin/`）。
+需要：Python 3.9+、已安装 `douyin-open-cli`。macOS / Linux 实测可用；Windows 已适配但还没在真机上测过，遇到问题欢迎提 issue。
 
 ```bash
 git clone https://github.com/Yohann1024/douyin-comment-hub.git
 cd douyin-comment-hub
-./start.sh
+./start.sh          # Windows 用 start.bat
 ```
 
 浏览器打开 http://127.0.0.1:8790/ ，点左上角 ＋ 扫码添加账号（先在手机抖音里切到要加的号），然后点 ⟳ 同步。
