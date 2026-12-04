@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="hub-token" content="__HUB_TOKEN__">
+<title>抖音评论管理</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.6-9.2C.9 8 2.9 4 6.7 4c2.3 0 3.9 1.3 5.3 3.1C13.4 5.3 15 4 17.3 4c3.8 0 5.8 4 4.3 7.3C19.5 15.9 12 20.5 12 20.5z" fill="currentColor"/></symbol>
+  <symbol id="i-cmt" viewBox="0 0 24 24"><path d="M12 3C6.5 3 2 6.9 2 11.6c0 2.6 1.4 5 3.6 6.5L5 21.5l3.8-2c1 .3 2.1.4 3.2.4 5.5 0 10-3.9 10-8.6S17.5 3 12 3z" fill="currentColor"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M13 4.5v4C6.6 9 3.5 13 3 19.5c2-3.2 5-4.7 10-4.8v4.8l8-7.5-8-7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 3 1.1-6.2L3 9.7l6.2-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M3.4 20.4l17.5-7.5c.8-.4.8-1.5 0-1.8L3.4 3.6c-.7-.3-1.4.3-1.3 1l.9 5.6 9 1.8-9 1.8-.9 5.6c-.1.7.6 1.3 1.3 1z" fill="currentColor"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a5 5 0 015 5 5 5 0 01-.6 2.4l1.5 1.5A7 7 0 0012 5zm0 12a5 5 0 01-5-5c0-.9.2-1.7.6-2.4L6.1 8.1A7 7 0 0012 19v3l4-4-4-4z" fill="currentColor"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6h-2V7.4l-7.3 7.3-1.4-1.4L16.6 6H14zM5 6h6v2H6v10h10v-5h2v6a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1z" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9.5 16.2L5.3 12l-1.4 1.4 5.6 5.6L20.1 8.4 18.7 7z" fill="currentColor"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z" fill="currentColor"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M11 16V7.8L7.4 11.4 6 10l6-6 6 6-1.4 1.4L13 7.8V16zm-6 2h14v2H5z" fill="currentColor"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 015.9 12.1l4.3 4.3-1.4 1.4-4.3-4.3A7.5 7.5 0 1110.5 3zm0 2a5.5 5.5 0 100 11 5.5 5.5 0 000-11z" fill="currentColor"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 2a8 8 0 100 16 8 8 0 000-16zm1 3v4.6l3.5 2-1 1.7L11 12.7V7z" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><path d="M11 2h2v3h4a3 3 0 013 3v9a3 3 0 01-3 3H7a3 3 0 01-3-3V8a3 3 0 013-3h4zm-2 9a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" fill="currentColor"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- 最左：功能导航 -->
+  <nav class="rail" id="rail">
+    <button data-view="comments" class="on"><svg><use href="#i-cmt"/></svg><span>评论</span><i class="rail-dot" id="railDot" hidden></i></button>
+    <button data-view="publish"><svg><use href="#i-upload"/></svg><span>发作品</span><i class="rail-dot" id="pubDot" hidden></i></button>
+    <button data-view="mine"><svg><use href="#i-user"/></svg><span>我的</span></button>
+    <button data-view="search"><svg><use href="#i-search"/></svg><span>搜索</span></button>
+    <button data-view="history"><svg><use href="#i-clock"/></svg><span>历史</span></button>
+  </nav>
+  <!-- 左栏：账号 -->
+  <nav class="col-acct">
+    <div class="acct-head">
+      <div class="logo"><span class="logo-dot"></span>评论管理</div>
+      <div class="head-btns">
+        <button class="icon-btn" id="syncAll" title="同步全部账号"><svg><use href="#i-sync"/></svg></button>
+        <button class="icon-btn" id="addAccount" title="添加账号"><svg><use href="#i-plus"/></svg></button>
+      </div>
+    </div>
+    <button class="acct-row all on" id="acctAll">
+      <span class="all-ico">全</span><span class="acct-txt"><span class="nm">全部账号</span><span class="sub" id="allSub">—</span></span>
+      <span class="dot-badge" id="allBadge" hidden></span>
+    </button>
+    <div class="accts" id="accts"></div>
+    <div class="acct-foot" id="acctFoot">每 15 分钟自动同步</div>
+  </nav>
+
+  <main class="views">
+  <div class="view on" id="v-comments">
+  <!-- 中栏：作品 -->
+  <section class="col-works">
+    <div class="works-head">
+      <div class="seg" id="tabs">
+        <button data-status="pending" class="on">待处理 <b id="cntPending">0</b></button>
+        <button data-status="all">全部作品</button>
+      </div>
+      <input id="search" type="search" placeholder="搜索作品、评论、昵称">
+    </div>
+    <div class="auth-bar" id="authBar" hidden></div>
+    <div class="works" id="works"></div>
+  </section>
+
+  <!-- 右栏：作品详情 + 评论区 -->
+  <section class="col-detail" id="detail">
+    <div class="detail-empty"><svg><use href="#i-cmt"/></svg><p>选一个作品看评论</p></div>
+  </section>
+  </div>
+
+  <!-- 发作品 -->
+  <div class="view page" id="v-publish">
+    <div class="page-head"><h2>发布视频</h2><span class="page-sub">上传到抖音并投稿，可一次发到多个账号</span></div>
+    <div class="pub-grid">
+      <div class="pub-left">
+        <label class="drop" id="drop">
+          <input type="file" id="pubFile" accept="video/*" hidden>
+          <div class="drop-empty" id="dropEmpty"><svg><use href="#i-upload"/></svg><b>点击或拖拽视频到这里</b><span>MP4、MOV 等常见格式，最大 4GB</span></div>
+          <video id="pubVideo" playsinline controls hidden></video>
+        </label>
+        <div class="file-info" id="fileInfo" hidden></div>
+      </div>
+      <div class="pub-form">
+        <div class="field"><div class="label">作品描述</div>
+          <div class="ta-wrap"><textarea id="pubText" maxlength="1000" placeholder="写个标题，可以带 #话题"></textarea><span class="cnt" id="pubCnt">0/1000</span></div></div>
+        <div class="field"><div class="label">封面</div>
+          <div class="cover-opts">
+            <label class="radio"><input type="radio" name="cover" value="auto" checked> 抖音默认</label>
+            <label class="radio"><input type="radio" name="cover" value="frame"> 用视频当前画面 <span class="muted" id="frameTip"></span></label>
+            <label class="radio"><input type="radio" name="cover" value="image"> 上传封面图</label>
+            <input type="file" id="coverFile" accept="image/*" hidden>
+          </div>
+          <div class="cover-preview" id="coverPreview" hidden></div></div>
+        <div class="field"><div class="label">发布到哪些账号</div><div class="acct-checks" id="pubAccts"></div></div>
+        <div class="field"><div class="label">谁可以看</div>
+          <div class="seg-pill" id="pubPriv"><button data-v="0" class="on">公开</button><button data-v="2">好友可见</button><button data-v="1">仅自己可见</button></div></div>
+        <div class="field row"><div class="label">允许别人下载</div><button class="switch on" id="pubDl" aria-label="允许下载"></button></div>
+        <div class="pub-actions"><span class="muted" id="pubHint"></span><button class="btn primary big" id="pubGo" disabled>发布</button></div>
+      </div>
+    </div>
+    <div class="page-head small"><h3>发布记录</h3></div>
+    <div class="pub-list" id="pubList"></div>
+  </div>
+
+  <!-- 我的 -->
+  <div class="view page" id="v-mine">
+    <div class="page-head"><h2>我的</h2><span class="page-sub" id="mineAcct"></span><span class="page-sub" id="mineMeta"></span>
+      <div class="seg page-tabs" id="mineTabs"><button data-k="likes" class="on">喜欢</button><button data-k="favorites">收藏</button><button data-k="following">关注</button><button data-k="mutuals">互关</button></div></div>
+    <div class="feed" id="mineList"></div>
+  </div>
+
+  <!-- 搜索 -->
+  <div class="view page" id="v-search">
+    <div class="page-head"><h2>搜索</h2><span class="page-sub" id="searchAcct"></span><span class="page-sub" id="searchMeta"></span></div>
+    <form class="search-bar" id="searchForm"><input id="sq" type="search" placeholder="搜索抖音视频、图文、用户"><button class="btn primary">搜索</button></form>
+    <div class="filters">
+      <div class="seg page-tabs" id="sTabs"><button data-t="all" class="on">综合</button><button data-t="video">视频</button><button data-t="image">图文</button><button data-t="users">用户</button></div>
+      <select id="sSort"><option value="0">综合排序</option><option value="1">最多点赞</option><option value="2">最新发布</option></select>
+      <select id="sTime"><option value="0">不限时间</option><option value="1">一天内</option><option value="7">一周内</option><option value="180">半年内</option></select>
+    </div>
+    <div class="feed" id="searchList"><div class="empty-tip">输入关键词开始搜索</div></div>
+  </div>
+
+  <!-- 历史 -->
+  <div class="view page" id="v-history">
+    <div class="page-head"><h2>历史记录</h2><span class="page-sub" id="histAcct"></span><span class="page-sub" id="histMeta"></span>
+      <div class="seg page-tabs" id="hTabs"><button data-k="video" class="on">看过的视频</button><button data-k="live">看过的直播</button><button data-k="comment">我的评论</button><button data-k="search">搜索记录</button></div>
+      <select id="hDays" hidden><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option><option value="365">最近一年</option></select></div>
+    <div class="feed" id="histList"></div>
+  </div>
+  </main>
+</div>
+
+<div class="modal" id="loginModal" hidden>
+  <div class="dialog">
+    <h3 id="loginTitle">添加抖音账号</h3>
+    <ol class="steps">
+      <li>先在手机抖音里切到<b>要添加的那个号</b>（我 → ≡ → 设置 → 切换账号）。</li>
+      <li>用抖音「扫一扫」扫下面的二维码，并在手机上确认授权。</li>
+    </ol>
+    <p class="fine">使用前请阅读<a href="https://lf3-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/microapp/86028a46-aa98-44d8-96eb-7b6add11cbe9.html" target="_blank" rel="noreferrer">CLI 使用说明</a>。授权会申请该版本的全部默认权限。二维码只给自己扫，不要转发。</p>
+    <div class="qr-wrap"><img id="qrImg" alt="登录二维码" hidden><div id="qrState" class="qr-state">正在生成二维码…</div></div>
+    <div class="dialog-actions">
+      <button class="btn ghost" id="loginRetry" hidden>重新生成</button>
+      <button class="btn" id="loginClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="confirmModal" hidden>
+  <div class="dialog">
+    <h3 id="confirmTitle">确认发送</h3>
+    <dl class="confirm-body" id="confirmBody"></dl>
+    <label class="fine check" id="skipWrap"><input type="checkbox" id="skipConfirm"> 以后发评论不再弹这个确认</label>
+    <div class="dialog-actions">
+      <button class="btn ghost" id="confirmNo">取消</button>
+      <button class="btn primary" id="confirmYes">发送</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="avatarModal" hidden>
+  <div class="dialog">
+    <h3 id="avatarTitle">AI 分身</h3>
+    <div id="avatarBody" class="avatar-body">读取中…</div>
+    <div class="dialog-actions"><button class="btn" id="avatarClose">关闭</button></div>
+  </div>
+</div>
+
+<div class="modal player-modal" id="playerModal" hidden>
+  <div class="player-box">
+    <div class="gallery" id="gallery" hidden>
+      <img id="galImg" alt="" referrerpolicy="no-referrer">
+      <button class="gal-btn prev" id="galPrev" title="上一张">‹</button><button class="gal-btn next" id="galNext" title="下一张">›</button>
+      <div class="gal-idx" id="galIdx"></div><div class="gal-msg" id="galMsg"></div>
+    </div>
+    <iframe id="playerFrame" title="抖音播放器" allow="autoplay; fullscreen; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <div class="player-bar"><span id="playerTitle"></span><a id="playerOpen" target="_blank" rel="noreferrer">在抖音打开</a><button id="playerClose" title="关闭">✕</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

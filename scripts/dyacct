@@ -1,0 +1,17 @@
+#!/bin/sh
+# 用法：dyacct <账号名> <douyin-open-cli 参数...>
+#       dyacct list            列出已建的账号目录
+# 账号名 default 表示用钥匙串里的默认登录。
+# 其他账号的登录信息存在 ~/.douyin-accounts/<账号名>，内含未加密凭证，勿外传。
+set -eu
+root="$HOME/.douyin-accounts"
+cli="$HOME/.local/bin/douyin-open-cli"
+[ "$#" -ge 1 ] || { sed -n '2,5p' "$0"; exit 1; }
+name=$1; shift
+if [ "$name" = list ]; then ls -1 "$root" 2>/dev/null; exit 0; fi
+case "$name" in ""|*/*|.*) echo "账号名不能为空、不能含 / 或以 . 开头" >&2; exit 1 ;; esac
+if [ "$name" = default ]; then unset DOUYIN_OPEN_CLI_AUTH_DIR; exec "$cli" "$@"; fi
+umask 077
+mkdir -p "$root/$name"
+chmod 700 "$root" "$root/$name"
+DOUYIN_OPEN_CLI_AUTH_DIR="$root/$name" exec "$cli" "$@"
